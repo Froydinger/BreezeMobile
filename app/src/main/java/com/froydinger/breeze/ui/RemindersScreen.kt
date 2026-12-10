@@ -86,7 +86,7 @@ fun ReminderManagerScreen(state: BrowserState) {
                         Icon(BreezeIcons.Clock, null, tint = muted, modifier = Modifier.size(34.dp))
                         Spacer(Modifier.height(12.dp))
                         Text("No reminders yet", style = MaterialTheme.typography.titleMedium, color = ink)
-                        Text("Ask Breeze to remind you, or add one here.", style = MaterialTheme.typography.bodyMedium, color = muted)
+                        Text("Add a reminder to see it here.", style = MaterialTheme.typography.bodyMedium, color = muted)
                         Spacer(Modifier.height(18.dp))
                         Button(onClick = { showComposer = true }, shape = RoundedCornerShape(50)) {
                             Icon(BreezeIcons.Add, null); Spacer(Modifier.width(8.dp)); Text("New reminder")

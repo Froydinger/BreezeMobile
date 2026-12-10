@@ -11,8 +11,8 @@ android {
         minSdk = 29
         targetSdk = 36
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 31
-        versionName = "0.1.30"
+        versionCode = 32
+        versionName = "0.1.31"
         val supabaseKey = providers.environmentVariable("SUPABASE_ANON_KEY").orNull
             ?: rootProject.file(".supabase-anon-key").takeIf { it.isFile }?.readText()?.trim().orEmpty()
         require(supabaseKey.matches(Regex("[A-Za-z0-9._~-]*"))) { "Invalid Supabase public key format" }
@@ -26,22 +26,11 @@ android {
             applicationIdSuffix = ".dev"; versionNameSuffix = "-dev"
             manifestPlaceholders["authScheme"] = "com.froydinger.breeze.dev"
             buildConfigField("String", "AUTH_CALLBACK_URI", "\"com.froydinger.breeze.dev://auth-callback\"")
-            val token = providers.environmentVariable("BREEZE_CLIENT_TOKEN").orNull
-                ?: rootProject.file(".breeze-client-token").takeIf { it.isFile }?.readText()?.trim().orEmpty()
-            require(token.matches(Regex("[A-Za-z0-9._~+/=-]*"))) { "Invalid local development credential format" }
-            buildConfigField("String", "CLOUD_TOKEN", "\"$token\"")
-            buildConfigField("String", "CLOUD_URL", "\"https://breeze-chat.jakefroydinger.workers.dev/v1/mobile/responses\"")
         }
         release {
             manifestPlaceholders["authScheme"] = "com.froydinger.breeze"
             buildConfigField("String", "AUTH_CALLBACK_URI", "\"com.froydinger.breeze://auth-callback\"")
             isMinifyEnabled = false
-            val token = providers.environmentVariable("BREEZE_CLIENT_TOKEN").orNull
-                ?: rootProject.file(".breeze-client-token").takeIf { it.isFile }?.readText()?.trim().orEmpty()
-            require(token.isNotEmpty()) { "Local Breeze Cloud client credential required for release" }
-            require(token.matches(Regex("[A-Za-z0-9._~+/=-]+"))) { "Invalid local client credential format" }
-            buildConfigField("String", "CLOUD_TOKEN", "\"$token\"")
-            buildConfigField("String", "CLOUD_URL", "\"https://breeze-chat.jakefroydinger.workers.dev/v1/mobile/responses\"")
         }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

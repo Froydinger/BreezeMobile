@@ -10,13 +10,12 @@ object Ids {
 
 enum class TabKind { WEB, HOME, CHAT, PRIVATE }
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
-enum class HomeInputMode { ASK, SEARCH }
 enum class SearchEngine(val id: String, val displayName: String) {
-    SPECTRA("spectra", "Spectra"), GOOGLE("google", "Google"),
+    GOOGLE("google", "Google"),
     DUCKDUCKGO("duckduckgo", "DuckDuckGo"), BING("bing", "Bing"), BRAVE("brave", "Brave");
 
     companion object {
-        fun fromId(id: String?): SearchEngine = entries.firstOrNull { it.id == id?.lowercase() } ?: SPECTRA
+        fun fromId(id: String?): SearchEngine = entries.firstOrNull { it.id == id?.lowercase() } ?: GOOGLE
     }
 }
 
@@ -72,8 +71,7 @@ data class Citation(val title: String, val url: String, val snippet: String? = n
 
 data class BrowserSettings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
-    val homeInputMode: HomeInputMode = HomeInputMode.SEARCH,
-    val searchEngine: SearchEngine = SearchEngine.SPECTRA,
+    val searchEngine: SearchEngine = SearchEngine.GOOGLE,
     val showShortcuts: Boolean = true,
     val trackingProtectionEnabled: Boolean = true,
 )

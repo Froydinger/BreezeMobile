@@ -50,18 +50,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.froydinger.breeze.*
 import com.froydinger.breeze.R
-import com.froydinger.breeze.core.HomeInputMode
 
 @Composable fun ReferenceHomeScreen(
     state: BrowserState,
     dark: Boolean,
-    photoAction: () -> Unit,
     tabUiEntrance: () -> Float = { 1f },
     modifier: Modifier = Modifier,
     preserveSurfaceViewport: Boolean = false,
 ) {
     val context=LocalContext.current
-    val view=LocalView.current
     val image=remember(state.wallpaper,dark) {context.resources.getIdentifier(state.wallpaper+if(dark) "_dark" else "_light","drawable",context.packageName)}
     val focus=LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -87,9 +84,7 @@ import com.froydinger.breeze.core.HomeInputMode
     }
     val submitInput = {
         val query = input.trim()
-        if (state.preparingImageAttachment) {
-            state.notice = "Your photo is still being prepared. Try again in a moment."
-        } else if (query.isNotBlank()) {
+        if (query.isNotBlank()) {
             input = ""
             focus.clearFocus()
             state.submitHomeInput(query)
@@ -112,52 +107,26 @@ import com.froydinger.breeze.core.HomeInputMode
                 translationY = (1f - progress) * 11.dp.toPx()
             },verticalAlignment=Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(52.dp).clip(CircleShape).clickable {
-                        view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                        state.startStandaloneNavChat()
-                    },
+                    Modifier.size(52.dp),
                     contentAlignment = Alignment.Center,
                 ) { BreezeLogo(46.dp) }
             }
-            Spacer(Modifier.height(16.dp))
-            HomeInputModePicker(state.homeMode, state::updateHomeMode, Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth().height(55.dp).graphicsLayer {
                 val progress = tabUiEntrance().coerceIn(0f, 1f)
                 alpha = progress
                 translationY = -(1f - progress) * 20.dp.toPx()
             }.breezeGlass(32.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                IconButton(onClick={state.updateHomeMode(HomeInputMode.ASK); photoAction()},enabled=!state.preparingImageAttachment,modifier=Modifier.size(42.dp)) {
-                    Icon(BreezeIcons.PhotoCamera,"Attach a photo",Modifier.size(22.dp),tint=MaterialTheme.colorScheme.onSurface.copy(alpha=.78f))
-                }
-                Spacer(Modifier.width(3.dp))
+                Icon(BreezeIcons.Search, null, Modifier.padding(start = 8.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(10.dp))
                 BasicTextField(value=input,onValueChange={input=it},modifier=Modifier.weight(1f).focusRequester(inputFocusRequester),singleLine=true,
                     textStyle=MaterialTheme.typography.bodyLarge.copy(color=MaterialTheme.colorScheme.onSurface),cursorBrush=SolidColor(BreezeTeal),
                     keyboardOptions=KeyboardOptions(imeAction=ImeAction.Go),keyboardActions=KeyboardActions(onGo={submitInput()}),
-                    decorationBox={inner -> if(input.isEmpty()) Text(if(state.homeMode==HomeInputMode.SEARCH) "Search Spectra, or type a URL" else "Ask Aero, or type a URL",fontSize=15.sp,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f),maxLines=1);inner()})
+                    decorationBox={inner -> if(input.isEmpty()) Text("Search or enter a URL",fontSize=15.sp,color=MaterialTheme.colorScheme.onSurface.copy(alpha=.65f),maxLines=1);inner()})
                 if(input.isNotBlank()) {
-                    IconButton(onClick={submitInput()},enabled=!state.preparingImageAttachment,modifier=Modifier.size(36.dp)) {Icon(BreezeIcons.ArrowForward,if(state.homeMode==HomeInputMode.SEARCH) "Search Spectra or open URL" else "Ask Aero or open URL",Modifier.size(21.dp))}
-                }
-                Box(Modifier.padding(horizontal=6.dp).width(.7.dp).height(27.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha=.18f)))
-                VoiceTranscriptionButton(
-                    enabled = !state.preparingImageAttachment,
-                    cloudConsentAccepted=state.cloudDisclosureAccepted,
-                    onCloudConsentRequired=state::requestCloudDisclosure,
-                    onText={recognized -> input=if(input.isBlank()) recognized else "$input $recognized"},
-                    onError={state.notice=it},
-                    onSubmit={recognized ->
-                        val spoken = recognized.trim()
-                        val query = if (input.trim().endsWith(spoken)) input.trim() else listOf(input.trim(), spoken).filter(String::isNotBlank).joinToString(" ")
-                        input = ""
-                        focus.clearFocus()
-                        state.submitHomeInput(query)
-                    },
-                )
-            }
-            if (state.preparingImageAttachment) {
-                Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text("Preparing photo…", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick={submitInput()}, modifier=Modifier.size(40.dp)) {
+                        Icon(BreezeIcons.ArrowForward, "Search or open URL", Modifier.size(21.dp))
+                    }
                 }
             }
             // Leave the scene visible, as in the approved home reference.
@@ -256,10 +225,6 @@ import com.froydinger.breeze.core.HomeInputMode
                 }}
                 if(tabs.size<3) Spacer(Modifier.weight((3-tabs.size).toFloat()))
             }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth().height(78.dp).breezeGlass(17.dp).clickable {state.openChatsHistory()}.padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically) {
-                Icon(BreezeIcons.ChatBubbleOutline,null,Modifier.size(29.dp),tint=Color(0xFF43B9C8));Spacer(Modifier.width(20.dp));Text("Recent chats",fontSize=16.sp);Spacer(Modifier.weight(1f));Icon(BreezeIcons.ChevronRight,null,Modifier.size(23.dp),tint=MaterialTheme.colorScheme.onSurface.copy(alpha=.7f))
-            }
             Spacer(Modifier.height(25.dp))
         }
     }
@@ -268,59 +233,6 @@ import com.froydinger.breeze.core.HomeInputMode
         if(state.pinSite(shortcutName, url)) {addShortcut=false; shortcutName=""; shortcutUrl=""}else state.notice="Enter a valid website URL"
     }) {Text("Add")}},dismissButton={TextButton(onClick={addShortcut=false}) {Text("Cancel")}})
 }
-@Composable
-private fun HomeInputModePicker(
-    mode: HomeInputMode,
-    onSelect: (HomeInputMode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(18.dp)
-    val outline = MaterialTheme.colorScheme.outline.copy(alpha = .5f)
-    Row(
-        modifier.width(176.dp)
-            .height(30.dp)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = .76f))
-            .border(1.dp, outline, shape)
-            .padding(2.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        HomeInputModeOption(HomeInputMode.SEARCH, mode, BreezeIcons.Search, "Search", Modifier.weight(1f), onSelect)
-        HomeInputModeOption(HomeInputMode.ASK, mode, BreezeIcons.PaperPlane, "Ask", Modifier.weight(1f), onSelect)
-    }
-}
-
-@Composable
-private fun HomeInputModeOption(
-    option: HomeInputMode,
-    selectedMode: HomeInputMode,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    modifier: Modifier,
-    onSelect: (HomeInputMode) -> Unit,
-) {
-    val selected = option == selectedMode
-    val shape = RoundedCornerShape(17.dp)
-    val accent = MaterialTheme.colorScheme.primary
-    Row(
-        modifier.height(24.dp)
-            .clip(shape)
-            .background(if (selected) accent.copy(alpha = .18f) else Color.Transparent)
-            .then(if (selected) Modifier.border(1.dp, accent.copy(alpha = .55f), shape) else Modifier)
-            .selectable(selected = selected, role = Role.RadioButton) { onSelect(option) }
-            .padding(horizontal = 5.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp), tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(4.dp))
-        Text(label, fontSize = 10.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-    }
-}
-
 @Composable private fun PinnedShortcut(site:PinnedSite,index:Int,count:Int,onClick:()->Unit,onMoveLeft:()->Unit,onMoveRight:()->Unit,onDelete:()->Unit) {
     var menu by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }

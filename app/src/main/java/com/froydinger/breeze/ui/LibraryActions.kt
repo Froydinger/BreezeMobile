@@ -91,7 +91,7 @@ fun LibraryClearHistoryAction(onClear: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Clear web history?") },
-            text = { Text("All saved web visits on this device will be removed. Bookmarks and chats will stay.") },
+            text = { Text("All saved web visits on this device will be removed. Bookmarks will stay.") },
             confirmButton = {
                 TextButton(onClick = { confirmClear = false; onClear() }) { Text("Clear history") }
             },

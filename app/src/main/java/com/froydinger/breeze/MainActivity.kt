@@ -9,7 +9,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.animation.AnimatedContent
@@ -95,18 +94,6 @@ private const val ACTION_PIP_PLAYBACK = "com.froydinger.breeze.PIP_PLAYBACK"
 const val EXTRA_STANDALONE_PWA = "com.froydinger.breeze.extra.STANDALONE_PWA"
 
 class MainActivity : androidx.fragment.app.FragmentActivity() {
-    private val photoPickerLauncher = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (BuildConfig.DEBUG) android.util.Log.d("BreezePhoto", "Android picker returned image=${uri != null}")
-        if (uri != null) {
-            runCatching {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            browser.queueImage(uri.toString())
-        }
-    }
-    internal fun launchPhotoPicker() {
-        photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-    }
     private var devFpsTracker: DevFpsTracker? = null
     internal val devFps: Int get() = devFpsTracker?.fps ?: 0
     internal fun watchDevPage(session: org.mozilla.geckoview.GeckoSession?) { devFpsTracker?.watchPage(session) }
@@ -411,32 +398,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onDestroy() { chromiumCredentials?.close(); browser.chromiumCredentials = null; browser.releaseChromiumViewsForActivityDestroy(); browser.setChromiumViewFactory(null); browser.setPrivateProfileCleaner(null); unregisterReceiver(pipPlaybackReceiver); chromiumPrompts?.close(); chromiumDownloads?.close(); browserPrompts?.close(); browserCredentials?.close(); browserPermissions?.close(); browser.attachCredentials(null); browser.promptDelegate = null; browser.permissionDelegate = null; browser.downloadHandler = null; super.onDestroy() }
 }
 
-/** Read a page selection before Nav overlays the WebView, then attach it to that conversation. */
-private fun openNavFromBrowser(state: BrowserState) {
-    val tab = state.selected
-    val webView = tab?.chromiumView
-    if (tab == null || webView == null || tab.private || tab.url.isBlank()) {
-        state.openNav()
-        return
-    }
-    val tabId = tab.id
-    val selectionProbe = "(function(){var s=window.getSelection();if(!s||s.isCollapsed)return '';var n=s.anchorNode;var e=n?(n.nodeType===1?n:n.parentElement):null;if(e&&e.closest&&e.closest('input,textarea,[contenteditable=true],[role=textbox]'))return '';return s.toString();})()"
-    runCatching {
-        webView.evaluateJavascript(selectionProbe) { encoded ->
-            val selectedText = runCatching {
-                org.json.JSONTokener(encoded ?: "null").nextValue() as? String
-            }.getOrNull().orEmpty()
-            if (state.selectedId == tabId && state.screen == "browser") {
-                state.openNavWithSelectedText(selectedText)
-            } else {
-                state.openNav()
-            }
-        }
-    }.onFailure {
-        state.openNav()
-    }
-}
-
 private data class BrowserPageMorph(
     val source: Rect,
     val target: Rect?,
@@ -474,9 +435,6 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
     val palette = if (dark) darkColorScheme(primary=BreezeTeal, onPrimary=Color.White, onSecondary=Color.White, background=Color.Black, surface=Color.Black, onSurface=Color(0xFFF4F4F4), onSurfaceVariant=Color(0xFFB6B6B6), surfaceVariant=Color.Black, outline=Color(0xFF292929), outlineVariant=Color(0xFF191919), secondary=BreezeTeal, surfaceContainer=Color.Black, surfaceContainerHigh=Color.Black) else lightColorScheme(primary=Color(0xFF087C89), onPrimary=Color.White, onSecondary=Color.White, background=Color(0xFFF2F0ED), surface=Color(0xFFFAF9F7), onSurface=Color(0xFF23282B), onSurfaceVariant=Color(0xFF6A7075), surfaceVariant=Color(0xFFE5E6E5), outline=Color(0xFFC5C9CA), secondary=Color(0xFF087C89), surfaceContainer=Color(0xFFF9F8F6), surfaceContainerHigh=Color(0xFFE8E9E7))
     val activity = LocalContext.current as? android.app.Activity
     val context = LocalContext.current
-    // Keep the Android result launcher at the stable app root. Home and Nav animate
-    // independently, so a picker owned by either surface can lose its result callback.
-    val photoAttachmentAction: () -> Unit = { (activity as? MainActivity)?.launchPhotoPicker() }
     val onboardingPreferences = remember(context) { context.getSharedPreferences("breeze_onboarding", android.content.Context.MODE_PRIVATE) }
     var showOnboarding by remember(onboardingPreferences) { mutableStateOf(!onboardingPreferences.getBoolean("complete", false)) }
     var availableUpdate by remember { mutableStateOf<AndroidUpdate?>(null) }
@@ -523,7 +481,6 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
                     state.isStandalonePwa = false
                     state.home()
                 }
-                else if (state.screen == "chat") state.collapseChatOrReturn()
                 else if (state.screen == "account") state.screen = "settings"
                 else if (state.screen in setOf("privacy-policy", "terms-of-service")) state.closeLegalDocument()
                 else if (state.screen != "browser") state.screen = "browser"
@@ -608,11 +565,6 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
                 previousTabId = state.selectedId
                 if (changingTabWall) tabSurfaceTransitionActive = false
             }
-            val chatHeightFraction by animateFloatAsState(
-                targetValue = if (state.chatExpanded || keyboardVisible) 1f else .78f,
-                animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                label = "Nav tray height",
-            )
             val selectedPage = state.selected
             LaunchedEffect(
                 state.overlayBackdropRequested,
@@ -633,7 +585,7 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
             }
             val pageChromeCollapsed = !state.isHomePage &&
                 state.selected?.chromeCollapsed == true &&
-                (state.screen == "browser" || state.screen == "tabs" || state.screen == "chat" && state.chatReturnScreen == "browser") &&
+                (state.screen == "browser" || state.screen == "tabs") &&
                 !keyboardVisible
             val chromeTransition = updateTransition(pageChromeCollapsed, label = "Browser chrome collapse")
             val collapseProgress = chromeTransition.animateFloat(
@@ -652,7 +604,7 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
                 Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
                     if (!state.ready) CircularProgressIndicator(Modifier.align(Alignment.Center))
                     else {
-                        val backgroundScreen = if (state.screen == "chat") state.chatReturnScreen else state.screen
+                        val backgroundScreen = state.screen
                         if (backgroundScreen in setOf("browser", "tabs")) {
                             val showingHome = state.isHomePage
                             val source = webSurfaceBounds
@@ -680,7 +632,6 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
                                 ReferenceHomeScreen(
                                     state,
                                     dark,
-                                    photoAction = photoAttachmentAction,
                                     tabUiEntrance = { tabUiEntrance.value },
                                     modifier = homeModifier,
                                     preserveSurfaceViewport = morphingTabWall,
@@ -730,14 +681,13 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
                             },
                             label = "Browser surfaces",
                         ) { visibleScreen ->
-                            val opaqueSecondary = visibleScreen in setOf("history", "library", "chats", "settings", "account", "reminders", "passwords", "downloads", "privacy-policy", "terms-of-service")
+                            val opaqueSecondary = visibleScreen in setOf("history", "library", "settings", "account", "reminders", "passwords", "downloads", "privacy-policy", "terms-of-service")
                             Box(Modifier.fillMaxSize().then(if (opaqueSecondary) Modifier.background(palette.background) else Modifier)) {
                             when (visibleScreen) {
                                 "blank" -> Box(Modifier.fillMaxSize().background(palette.background))
                                 "tabs" -> TabWallScreen(state, tabSurfaceTransition) { bounds -> selectedTabTileBounds = bounds }
                                 "history" -> LibraryScreen(state)
                                 "library" -> LibraryScreen(state, "Bookmarks")
-                                "chats" -> LibraryScreen(state, "Chats")
                                 "settings" -> SettingsScreen(state)
                                 "account" -> AccountScreen(state)
                                 "privacy-policy" -> PrivacyPolicyScreen(onBack = state::closeLegalDocument)
@@ -748,15 +698,6 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
                                 else -> Box(Modifier.fillMaxSize())
                             }
                             }
-                        }
-                        AnimatedVisibility(
-                            visible = state.screen == "chat" && !state.isPictureInPicture,
-                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                .fillMaxHeight(chatHeightFraction),
-                            enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(280)) + fadeIn(tween(180)),
-                            exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(220)) + fadeOut(tween(150)),
-                        ) {
-                            NavChatScreen(state, Modifier.fillMaxSize(), photoAttachmentAction)
                         }
                     }
                 }
@@ -772,19 +713,6 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
                     BottomBar(state, shelfCollapse, Modifier.fillMaxWidth(), onOpenTabs = openTabWall)
                 }
             }
-            if (state.showCloudDisclosure && !state.isPictureInPicture) AlertDialog(
-                onDismissRequest = state::declineCloudDisclosure,
-                title = { Text("Before Aero connects") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("When you send an Aero request, Breeze Cloud and OpenAI receive your prompt and recent chat context. If you attach a page, its title, URL, and readable text can be included. For a YouTube Creator Breakdown, Breeze Cloud may retrieve public captions for that video and send up to 14,000 characters with your request. A photo stays on this device until you tap Send, then it is uploaded with the request.")
-                        Text("Voice recordings are sent for transcription; the transcript is then sent to Aero. OpenAI may retain API request data for up to 30 days for abuse prevention.")
-                        Text("Browsing history, bookmarks, tabs, chats, and reminders stay on this device unless you sign in and turn on those sync categories. The password vault always stays on this device. Read the Privacy Policy and Terms in Settings.")
-                    }
-                },
-                confirmButton = { TextButton(onClick = state::acceptCloudDisclosure) { Text("Agree and continue") } },
-                dismissButton = { TextButton(onClick = state::declineCloudDisclosure) { Text("Not now") } },
-            )
             state.externalAppLaunchPrompt?.let { prompt ->
                 AlertDialog(
                     onDismissRequest = { state.resolveExternalAppPrompt(openApp = false) },
@@ -816,7 +744,7 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
                 showOnboarding = false
             }
             availableUpdate?.takeIf {
-                state.ready && !showOnboarding && !state.showCloudDisclosure && !state.isPictureInPicture
+                state.ready && !showOnboarding && !state.isPictureInPicture
             }?.let { update ->
                 AndroidUpdatePrompt(
                     update = update,
@@ -835,7 +763,7 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
                 )
             }
             downloadedUpdate?.takeIf {
-                state.ready && !showOnboarding && !state.showCloudDisclosure && !state.isPictureInPicture
+                state.ready && !showOnboarding && !state.isPictureInPicture
             }?.let { ready ->
                 AndroidUpdateReadyPrompt(
                     ready = ready,
@@ -904,7 +832,7 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable private fun BottomBar(state: BrowserState, collapseProgress: androidx.compose.runtime.State<Float>, modifier: Modifier = Modifier, onOpenTabs: () -> Unit) {
     val page = state.selected
-    val canCollapse = state.screen == "browser" || state.screen == "chat" && state.chatReturnScreen == "browser"
+    val canCollapse = state.screen == "browser"
     // Read each tick in layout/draw so scrolling does not recompose every dock control.
     val progress = { if (canCollapse) collapseProgress.value.coerceIn(0f, 1f) else 0f }
     val showControls by remember(canCollapse, collapseProgress) { derivedStateOf { !canCollapse || collapseProgress.value < 1f } }
@@ -912,7 +840,6 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
     val caretEnabled by remember(canCollapse, collapseProgress) { derivedStateOf { canCollapse && collapseProgress.value > .82f } }
     val buttonSize = 48.dp
     val iconSize = 24.dp
-    val navSize = 56.dp
     val tint = MaterialTheme.colorScheme.onSurface
     var recentTabsOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -942,18 +869,18 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
         ) {
             val backEnabled = state.screen != "browser" || page?.canBack == true
             IconButton(
-                onClick={ if(state.screen == "chat") state.collapseChatOrReturn() else if(state.screen == "account") state.screen="settings" else if(state.screen in setOf("privacy-policy", "terms-of-service")) state.closeLegalDocument() else if(state.screen != "browser") state.screen="browser" else state.chromiumGoBack(page) },
+                onClick={ if(state.screen == "account") state.screen="settings" else if(state.screen in setOf("privacy-policy", "terms-of-service")) state.closeLegalDocument() else if(state.screen != "browser") state.screen="browser" else state.chromiumGoBack(page) },
                 enabled=backEnabled,
                 modifier=Modifier.size(buttonSize),
             ) { Icon(BreezeIcons.ArrowBack,"Back",Modifier.size(iconSize), tint=if (backEnabled) tint else tint.copy(alpha = .32f)) }
-            if (state.screen != "chat") {
+            run {
                 val forwardEnabled = state.screen == "browser" && page?.canForward == true
                 IconButton(onClick={state.chromiumGoForward(page)}, enabled=forwardEnabled, modifier=Modifier.size(buttonSize)) {
                     Icon(BreezeIcons.ArrowForward,"Forward",Modifier.size(iconSize), tint=if (forwardEnabled) tint else tint.copy(alpha = .32f))
                 }
-            } else Spacer(Modifier.size(buttonSize))
+            }
             Spacer(Modifier.size(buttonSize))
-            if (state.screen != "chat") {
+            run {
                 if (state.screen == "browser" && !state.isHomePage) IconButton(onClick={state.share()?.let(context::startActivity) }, modifier=Modifier.size(buttonSize)) { Icon(BreezeIcons.Share,"Share page",Modifier.size(iconSize), tint=tint) }
                 else if (state.screen == "browser" && state.isHomePage) IconButton(onClick={
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
@@ -996,41 +923,27 @@ private fun pictureInPictureParams(context: android.content.Context, state: Brow
                         )
                     }
                 }
-            } else Spacer(Modifier.size(buttonSize))
+            }
         }
-        if (showControls) {
-            Box(
-                Modifier.align(Alignment.Center).offset(y = (-2).dp).size(72.dp)
-                    .graphicsLayer {
-                        val progress = progress()
-                        val uniformScale = 1f - .20f * progress
-                        scaleX = uniformScale
-                        scaleY = uniformScale
-                        alpha = 1f - progress
-                    },
-                contentAlignment = Alignment.Center,
+        if (showControls && state.screen == "browser") {
+            IconButton(
+                onClick = {
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    state.newTab(private = page?.private == true, focusHomeInput = true)
+                },
+                modifier = Modifier.align(Alignment.Center).size(48.dp).graphicsLayer {
+                    val p = progress()
+                    scaleX = 1f - .20f * p
+                    scaleY = scaleX
+                    alpha = 1f - p
+                },
             ) {
-                when {
-                    state.screen == "browser" -> Box(
-                        Modifier.size(72.dp)
-                            .shadow(7.dp, CircleShape, clip = false)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(
-                                        BreezeTeal.copy(alpha = if (MaterialTheme.colorScheme.background.red < .3f) .25f else .18f),
-                                        if (MaterialTheme.colorScheme.background.red < .3f) Color(0xFF101313) else Color(0xFFF9FBFA),
-                                    ),
-                                ),
-                            )
-                            .border(1.dp, BreezeTeal.copy(alpha = .48f), CircleShape)
-                            .semantics { contentDescription = "Open Aero" }
-                            .clickable {
-                                view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                if (state.isHomePage) state.startStandaloneNavChat() else openNavFromBrowser(state)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) { NavMark(navSize, glowing = state.activeChat?.running == true) }
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = .14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(BreezeIcons.Add, "New tab", Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -1165,7 +1078,7 @@ private data class AddressSuggestion(val title: String, val url: String)
             .padding(horizontal=12.dp,vertical=5.dp),
         ) {
         Row(verticalAlignment=Alignment.CenterVertically) {
-            if(home) Icon(if(state.homeMode==HomeInputMode.ASK) BreezeIcons.AutoAwesome else BreezeIcons.Search,null,tint=BreezeTeal)
+            if(home) Icon(BreezeIcons.Search,null,tint=BreezeTeal)
             else {
                 AddressPageTools(state, Modifier.size(36.dp))
                 Spacer(Modifier.width(15.dp))
@@ -1204,7 +1117,7 @@ private data class AddressSuggestion(val title: String, val url: String)
                     decorationBox = { inner ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             inner()
-                            if (home && text.isEmpty()) Text("Ask Breeze, or type a URL", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+                            if (home && text.isEmpty()) Text("Search or enter a URL", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = !home && !editing && compactAddress.isNotBlank(),
                                 enter = fadeIn(tween(150)), exit = fadeOut(tween(120)),
@@ -1240,7 +1153,7 @@ private data class AddressSuggestion(val title: String, val url: String)
                     }
                 }
             }
-            if(home) IconButton(onClick={keyboardController?.hide();state.submit(text)},modifier=Modifier.size(32.dp)) {Icon(BreezeIcons.ArrowForward,"Ask Breeze or open URL")}
+            if(home) IconButton(onClick={keyboardController?.hide();state.submit(text)},modifier=Modifier.size(32.dp)) {Icon(BreezeIcons.ArrowForward,"Search or open URL")}
             else IconButton(onClick={refreshAngle += 360f; state.chromiumReload()},modifier=Modifier.size(32.dp)) {Icon(BreezeIcons.Refresh,"Reload",Modifier.rotate(refreshRotation + 180f * refreshPull))}
         }
     }

@@ -3,7 +3,7 @@
 ## Who owns what
 
 - **Android app:** this `BreezeMobile` repository.
-- **Breeze Cloud mobile API:** `Froydinger/breezebrowser-live`, in `cloudflare/breeze-chat-worker`; the app calls `/v1/mobile/responses`. Its current protocol notes are copied to [`cloud/MOBILE-RESPONSES.md`](cloud/MOBILE-RESPONSES.md) for app-side reference. Keep the copy and Worker documentation aligned when the protocol changes.
+- **Breeze Cloud mobile API:** `Froydinger/breezebrowser-live`, in `cloudflare/breeze-chat-worker`; the Android app no longer calls its legacy `/v1/mobile/responses` route. Historical protocol notes are copied to [`cloud/MOBILE-RESPONSES.md`](cloud/MOBILE-RESPONSES.md) for app-side reference. Keep the copy and Worker documentation aligned when the protocol changes.
 - **Website and Android lander:** the separate `Froydinger/breezebrowser` site repository, at `/mobile/`. The lander links to a versioned APK release; it does not build or sign the app.
 
 Keep the live lander pointed at the latest published signed APK until the next signed APK is attached to a versioned GitHub release. Then update the Android URLs and version label in the separate website repository as part of the same release.
@@ -20,6 +20,6 @@ Keep the live lander pointed at the latest published signed APK until the next s
 
 Worker changes are separate. Test and deploy the Worker from `breezebrowser-live` before relying on new API behavior; do not bundle a Worker deploy into an Android release by assumption.
 
-## Local build credential
+## Account-enabled builds
 
-For local builds, put the authorized Breeze client credential in an ignored root `.breeze-client-token` file or provide it through `BREEZE_CLIENT_TOKEN`. Account builds also need the Supabase public anon key through `SUPABASE_ANON_KEY` or an ignored root `.supabase-anon-key` file. The anon key is designed to ship in the app; keep the service-role key and Firebase service-account JSON only in Supabase Secrets. Debug builds may omit the Breeze client credential for UI/build checks; cloud requests will not authenticate without it. Release builds require the Breeze client credential. Never put private credentials in command output, source control, screenshots, or public release notes.
+Use the existing Supabase public anon key through `SUPABASE_ANON_KEY` or an ignored root `.supabase-anon-key` file. The anon key is designed to ship in the app; keep the service-role key and Firebase service-account JSON only in Supabase Secrets. Assistant Workers and their client credentials are no longer used by Android. Never put private credentials in command output, source control, screenshots, or public release notes.

@@ -59,7 +59,7 @@ data class CloudSyncPreferences(
         .put("reminders", reminders)
 
     companion object {
-        val COLLECTIONS = listOf("bookmarks", "tabs", "history", "chats", "reminders")
+        val COLLECTIONS = listOf("bookmarks", "tabs", "history", "reminders")
         fun fromJson(value: JSONObject?) = CloudSyncPreferences(
             bookmarks = value?.optBoolean("bookmarks") ?: false,
             tabs = value?.optBoolean("tabs") ?: false,

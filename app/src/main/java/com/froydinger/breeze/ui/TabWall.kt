@@ -336,7 +336,7 @@ private fun NewTabPreviewArtwork(dark: Boolean, wallpaper: String) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(BreezeIcons.AutoAwesome, contentDescription = null, tint = if (dark) Color(0xFF55D1D8) else Color(0xFF087C89), modifier = Modifier.size(11.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Ask or search", color = if (dark) Color.White.copy(alpha = .82f) else Color(0xFF34383A),
+                    Text("Search the web", color = if (dark) Color.White.copy(alpha = .82f) else Color(0xFF34383A),
                         style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

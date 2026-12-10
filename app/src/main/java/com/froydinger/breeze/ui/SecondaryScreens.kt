@@ -60,9 +60,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.froydinger.breeze.BrowserState
-import com.froydinger.breeze.LocalChat
 import com.froydinger.breeze.SavedPage
-import com.froydinger.breeze.core.HomeInputMode
 import com.froydinger.breeze.core.SearchEngine
 import com.froydinger.breeze.core.ThemeMode
 import com.froydinger.breeze.data.BrowserImport
@@ -78,24 +76,16 @@ internal fun screenEntrance(): Modifier {
 @Composable
 fun LibraryScreen(state: BrowserState, initialFilter: String = state.historyInitialFilter) {
     val isHistory = state.screen == "history"
-    val isChats = state.screen == "chats"
-    val title = when { isHistory -> "History"; isChats -> "Recent chats"; else -> "Library" }
-    val filters = when { isHistory -> listOf("All", "Web", "Chats"); isChats -> listOf("Chats"); else -> listOf("All", "Bookmarks", "Web", "Chats") }
+    val title = if (isHistory) "History" else "Library"
+    val filters = listOf("All", "Bookmarks", "Web")
     var filter by remember(state.screen, initialFilter) {
-        mutableStateOf(initialFilter.takeIf { it in filters } ?: if (isHistory || !isChats) "All" else "Chats")
+        mutableStateOf(initialFilter.takeIf { it in filters } ?: "All")
     }
     var query by remember(state.screen) { mutableStateOf("") }
-    var searchOpen by remember(state.screen) { mutableStateOf(isChats) }
+    var searchOpen by remember(state.screen) { mutableStateOf(false) }
     val q = query.trim()
     val bookmarkMatches = state.bookmarks.filter { q.isEmpty() || it.title.contains(q, true) || it.url.contains(q, true) }
     val historyMatches = state.history.filter { q.isEmpty() || it.title.contains(q, true) || it.url.contains(q, true) }
-    val chatMatches = state.chats.filter { chat ->
-        q.isEmpty() || chat.title.contains(q, true) || chat.messages.any { it.second.contains(q, true) } ||
-            chat.sources.any { it.first.contains(q, true) || it.second.contains(q, true) }
-    }
-    val mergedHistory = (historyMatches.map { HistoryFeedItem(it.time, "web-${it.id}", page = it) } +
-        chatMatches.map { HistoryFeedItem(it.time, "chat-${it.id}", chat = it) })
-        .sortedByDescending { it.time }
     val historySections = historyMatches.groupBy { historyDateGroup(it.time) }
     val dark = MaterialTheme.colorScheme.background.luminance() < .4f
     val line = if (dark) Color(0xFF383A3F) else Color(0xFFD7D9DD)
@@ -124,64 +114,32 @@ fun LibraryScreen(state: BrowserState, initialFilter: String = state.historyInit
                 }
                 if (confirmClear) AlertDialog(
                     onDismissRequest = { confirmClear = false }, title = { Text("Clear web history?") },
-                    text = { Text("All saved web visits on this device will be removed. Bookmarks and chats will stay.") },
+                    text = { Text("All saved web visits on this device will be removed. Bookmarks will stay.") },
                     confirmButton = { TextButton(onClick = { confirmClear = false; state.clearHistory() }) { Text("Clear history") } },
                     dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
                 )
             }
         }
         if (searchOpen) LibrarySearchBar(query = query, onQuery = { query = it })
-        if (!isChats) {
-            if (isHistory) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LibrarySegments(filters, filter, onSelect = { filter = it }, modifier = Modifier.weight(1f))
-                    if (state.history.isNotEmpty()) {
-                        Spacer(Modifier.width(10.dp))
-                        LibraryClearHistoryAction { state.clearHistory() }
-                    }
-                }
-            } else {
-                LibrarySegments(filters, filter, onSelect = { filter = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
-            }
-        }
+        if (!isHistory) LibrarySegments(filters, filter, onSelect = { filter = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
 
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(if (isChats) 0.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val showHistory = (isHistory && filter != "Chats") || filter == "Web" || (filter == "All" && !isChats && !isHistory)
-            val showBookmarks = !isHistory && !isChats && (filter == "Bookmarks" || filter == "All")
-            val showChats = isChats || filter == "Chats" || (filter == "All" && !isHistory)
-
+            val showHistory = isHistory || filter != "Bookmarks"
+            val showBookmarks = !isHistory && filter != "Web"
             if (showHistory) {
-                if (isHistory && filter == "All") {
-                    if (mergedHistory.isEmpty()) item(key = "history-all-empty") { LibraryEmpty("No recent history yet.") }
-                    else mergedHistory.groupBy { historyDateGroup(it.time) }.forEach { (dateGroup, entries) ->
-                        item(key = "history-all-heading-$dateGroup") { LibraryDateHeading(dateGroup) }
-                        items(entries, key = { "history-all-${it.key}" }) { entry ->
-                            entry.page?.let { page ->
-                                HistoryPageRow(page, dark, line, ink, muted,
-                                    onOpen = { state.navigate(page.url, new = true) },
-                                    onDelete = { state.removeHistoryEntry(page) })
-                            }
-                            entry.chat?.let { chat ->
-                                HistoryChatRow(chat, muted, line,
-                                    onOpen = { state.openChat(chat) },
-                                    onDelete = { removeChat(state, chat) })
-                            }
-                        }
+                if (historyMatches.isEmpty()) item(key = "history-empty") {
+                    LibraryEmpty(if (q.isEmpty()) "No saved web visits yet." else "No matching web visits.")
+                }
+                historySections.forEach { (dateGroup, pages) ->
+                    item(key = "web-history-heading-$dateGroup") { LibraryDateHeading(dateGroup) }
+                    items(pages, key = { "history-${it.id}" }) { page ->
+                        HistoryPageRow(page, dark, line, ink, muted, onOpen = { state.navigate(page.url, new = true) },
+                            onDelete = { state.removeHistoryEntry(page) })
                     }
-                } else if (historyMatches.isNotEmpty()) {
-                    historySections.forEach { (dateGroup, pages) ->
-                        item(key = "web-history-heading-$dateGroup") { LibraryDateHeading(dateGroup) }
-                        items(pages, key = { "history-${it.id}" }) { page ->
-                            HistoryPageRow(page, dark, line, ink, muted, onOpen = { state.navigate(page.url, new = true) },
-                                onDelete = { state.removeHistoryEntry(page) })
-                        }
-                    }
-                } else if (filter == "Web") {
-                    item(key = "history-empty") { LibraryEmpty("No saved web visits yet.") }
                 }
             }
 
@@ -199,31 +157,6 @@ fun LibraryScreen(state: BrowserState, initialFilter: String = state.historyInit
                 }
             }
 
-            if (showChats && !isHistory) {
-                if (!isChats) item(key = "chats-heading") { LibraryDateHeading("Recent chats") }
-                if (chatMatches.isEmpty()) item(key = "chats-empty") { LibraryEmpty(if (q.isBlank()) "Saved conversations will appear here." else "No matching chats.") }
-                else items(chatMatches, key = { "chat-${it.id}" }) { chat ->
-                    RecentChatRow(chat, muted, line, onOpen = { state.openChat(chat) }, onDelete = { removeChat(state, chat) })
-                }
-            }
-            if (isHistory && filter == "Chats") {
-                if (chatMatches.isEmpty()) item(key = "history-chats-empty") { LibraryEmpty("No saved chats yet.") }
-                else items(chatMatches, key = { "history-chat-${it.id}" }) { chat ->
-                    HistoryChatRow(chat, muted, line, onOpen = { state.openChat(chat) }, onDelete = { removeChat(state, chat) })
-                }
-            }
-        }
-
-        if (isChats) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 84.dp).height(54.dp).clickable { state.startChat() },
-                shape = RoundedCornerShape(50), color = Color.Transparent, border = androidx.compose.foundation.BorderStroke(1.dp, line),
-            ) {
-                Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Icon(BreezeIcons.Add, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp)); Text("New chat", color = ink)
-                }
-            }
         }
     }
 }
@@ -259,13 +192,6 @@ private fun historyDateGroup(time: Long): String {
     val yesterday = now.get(java.util.Calendar.YEAR) == visit.get(java.util.Calendar.YEAR) && now.get(java.util.Calendar.DAY_OF_YEAR) == visit.get(java.util.Calendar.DAY_OF_YEAR)
     return if (yesterday) "Yesterday" else "Earlier"
 }
-
-private data class HistoryFeedItem(
-    val time: Long,
-    val key: String,
-    val page: SavedPage? = null,
-    val chat: LocalChat? = null,
-)
 
 @Composable
 private fun HistoryPageRow(
@@ -307,47 +233,6 @@ private fun HistoryPageRow(
         confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
     )
-}
-
-@Composable
-private fun HistoryChatRow(chat: LocalChat, muted: Color, line: Color, onOpen: () -> Unit, onDelete: () -> Unit) {
-    RecentChatRow(chat, muted, line, onOpen, onDelete, historyStyle = true)
-}
-
-@Composable
-private fun RecentChatRow(chat: LocalChat, muted: Color, line: Color, onOpen: () -> Unit, onDelete: () -> Unit, historyStyle: Boolean = false) {
-    val preview = chat.messages.lastOrNull { it.first == "assistant" || it.first == "user" }?.second.orEmpty()
-    var menu by remember(chat.id) { mutableStateOf(false) }
-    var confirmDelete by remember(chat.id) { mutableStateOf(false) }
-    val rowShape = RoundedCornerShape(18.dp)
-    val rowSurface = if (MaterialTheme.colorScheme.background.luminance() < .4f) Color.Black else Color(0xFFFAFAF9)
-    Row(Modifier.fillMaxWidth().then(if (historyStyle) Modifier.clip(rowShape).background(rowSurface).border(1.dp,line,rowShape) else Modifier).clickable(onClick = onOpen).then(if (historyStyle) Modifier.padding(10.dp) else Modifier.padding(vertical=15.dp)), verticalAlignment = Alignment.CenterVertically) {
-        Surface(Modifier.size(if (historyStyle) 54.dp else 50.dp), shape = RoundedCornerShape(14.dp), color = if (MaterialTheme.colorScheme.background.luminance() < .4f) Color.Black else Color(0xFFFAFAFA), border = androidx.compose.foundation.BorderStroke(1.dp, line)) {
-            Box(contentAlignment = Alignment.Center) { Icon(BreezeIcons.ChatBubbleOutline, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)) }
-        }
-        Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
-            Text(chat.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (historyStyle) "Breeze chat" else preview.ifBlank { "Conversation saved on this device" }, color = muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (historyStyle) Text(java.text.SimpleDateFormat(if (historyDateGroup(chat.time) == "Earlier") "MMM d" else "h:mm a", java.util.Locale.getDefault()).format(java.util.Date(chat.time)), color=muted, style=MaterialTheme.typography.bodySmall, maxLines=1)
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(BreezeIcons.MoreVert, "Options for ${chat.title}", tint = muted) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Delete chat") }, leadingIcon = { Icon(BreezeIcons.Delete, null) }, onClick = { menu = false; confirmDelete = true })
-            }
-        }
-    }
-    if (!historyStyle) androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawLine(line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 1.dp.toPx()) }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false }, title = { Text("Delete chat?") },
-        text = { Text("This conversation will be removed from this device.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-    )
-}
-
-private fun removeChat(state: BrowserState, chat: LocalChat) {
-    state.removeChatEntry(chat)
 }
 
 @Composable
@@ -407,7 +292,7 @@ private fun SettingsContent(state: BrowserState, onBack: () -> Unit, onChooseBac
             item { SettingSectionTitle("Legal") }
             item { SettingsActionCard(BreezeIcons.Shield, "Privacy policy", "What Breeze stores and sends", "Read", line = MaterialTheme.colorScheme.outline) { state.openLegalDocument("privacy-policy") } }
             item { SettingsActionCard(BreezeIcons.FileText, "Terms of service", "Terms for using Breeze Mobile", "Read", line = MaterialTheme.colorScheme.outline) { state.openLegalDocument("terms-of-service") } }
-            item { SettingSectionTitle("More home options") }
+            item { SettingSectionTitle("Display") }
             item { HomeOptionsCard(state) }
         }
     }
@@ -578,7 +463,6 @@ private fun PrivacySettingsCard(state: BrowserState) {
         SettingsDivider()
         SettingsToggleRow(BreezeIcons.Lock, "Block all cookies", "May sign you out or break site features", state.blockAllCookies, onChange = { state.updateBlockAllCookies(it) })
         SettingsDivider()
-        SettingsToggleRow(BreezeIcons.AutoAwesome, "Aero cloud access", "Prompts and selected context go to Breeze Cloud and OpenAI", state.cloudDisclosureAccepted, onChange = { if (it) state.requestCloudDisclosure() else state.revokeCloudDisclosure() })
         SettingsDivider()
         SettingsToggleRow(BreezeIcons.Lock, "HTTPS upgrades", "", state.httpsOnly, onChange = { state.updateHttpsOnly(it) })
     }
@@ -600,7 +484,7 @@ private fun GeneralSettingsCard(state: BrowserState) {
         onDismissRequest = { confirmClear = false }, title = { Text("Clear browsing data?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Choose what to clear. Bookmarks, saved passwords, and chats will stay.")
+                Text("Choose what to clear. Bookmarks and saved passwords will stay.")
                 val allSelected = clearHistory && clearCache && clearSiteData
                 val someSelected = clearHistory || clearCache || clearSiteData
                 Row(
@@ -660,10 +544,6 @@ private fun GeneralSettingsCard(state: BrowserState) {
 @Composable
 private fun HomeOptionsCard(state: BrowserState) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(17.dp))) {
-        SettingsToggleRow(BreezeIcons.AutoAwesome, "Home field", "Choose whether the new tab field asks Aero or searches Spectra directly", checked = state.homeMode == HomeInputMode.ASK, onLabel = "Ask", onChange = {
-            state.updateHomeMode(if (it) HomeInputMode.ASK else HomeInputMode.SEARCH)
-        })
-        SettingsDivider()
         SettingsToggleRow(BreezeIcons.Palette, "Liquid glass", "Use translucent glass surfaces", state.glass, onChange = {
             state.glass = it; state.persist()
         })
@@ -689,24 +569,15 @@ private fun SettingsActionRow(icon: androidx.compose.ui.graphics.vector.ImageVec
 }
 
 @Composable
-private fun SettingsToggleRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, description: String, checked: Boolean, onLabel: String? = null, onChange: (Boolean) -> Unit) {
+private fun SettingsToggleRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(26.dp))
         Column(Modifier.weight(1f).padding(start = 15.dp, end = 10.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (onLabel == null) Switch(checked = checked, onCheckedChange = onChange, colors = androidx.compose.material3.SwitchDefaults.colors(checkedThumbColor=Color.White, checkedTrackColor=BreezeTeal, checkedBorderColor=Color.Transparent, uncheckedThumbColor=Color(0xFFB8BCBF), uncheckedTrackColor=MaterialTheme.colorScheme.surfaceVariant, uncheckedBorderColor=MaterialTheme.colorScheme.outline))
-        else {
-            Row(Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.background).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(50))) {
-                listOf("Ask", "Search").forEach { label ->
-                    val selected = (label == "Ask") == checked
-                    Text(label, Modifier.clip(RoundedCornerShape(50)).background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .14f) else Color.Transparent)
-                        .clickable { onChange(label == "Ask") }.padding(horizontal = 12.dp, vertical = 7.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
+        Switch(checked = checked, onCheckedChange = onChange, colors = androidx.compose.material3.SwitchDefaults.colors(checkedThumbColor=Color.White, checkedTrackColor=BreezeTeal, checkedBorderColor=Color.Transparent, uncheckedThumbColor=Color(0xFFB8BCBF), uncheckedTrackColor=MaterialTheme.colorScheme.surfaceVariant, uncheckedBorderColor=MaterialTheme.colorScheme.outline))
+
     }
 }
 

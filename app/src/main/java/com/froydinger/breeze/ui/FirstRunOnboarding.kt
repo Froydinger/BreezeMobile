@@ -59,20 +59,14 @@ fun FirstRunOnboarding(onFinish: () -> Unit) {
             WelcomePage(
                 BreezeIcons.Language,
                 "Browse your way",
-                "Search with Spectra or type any web address. Pin favorite sites and keep several tabs open.",
+                "Search the web or type an address. Pin favorite sites and keep several tabs open.",
                 "Your tabs stay ready when you switch between them.",
-            ),
-            WelcomePage(
-                BreezeIcons.AutoAwesome,
-                "Ask Aero",
-                "Chat normally, or choose Research, Summarize, Fact check, YouTube, or Reminder above the message box.",
-                "Attach the page you are viewing or add a photo when it helps.",
             ),
             WelcomePage(
                 BreezeIcons.Shield,
                 "Your browser, your data",
                 "Your browser data stays on this device unless you sign in and turn on individual sync categories. Your password vault stays local.",
-                "Aero requests and anything you attach are sent to Breeze Cloud and OpenAI to answer. Privacy and Terms are in Settings.",
+                "Tap the plus button to start a new tab. Privacy and Terms are in Settings.",
             ),
         )
     }
@@ -120,11 +114,7 @@ fun FirstRunOnboarding(onFinish: () -> Unit) {
                         color = accent.copy(alpha = if (dark) .16f else .10f),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            if (item.title == "Ask Aero") {
-                                NavMark(62.dp)
-                            } else {
-                                Icon(item.icon, contentDescription = null, tint = accent, modifier = Modifier.size(46.dp))
-                            }
+                            Icon(item.icon, contentDescription = null, tint = accent, modifier = Modifier.size(46.dp))
                         }
                     }
                     Spacer(Modifier.height(32.dp))

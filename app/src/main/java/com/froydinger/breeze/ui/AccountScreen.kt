@@ -206,7 +206,6 @@ fun AccountScreen(state: BrowserState) {
                         DividerLine()
                         SyncToggle("History", "Web pages you visited", account.preferences.history, busy) { changeSync("history", it) }
                         DividerLine()
-                        SyncToggle("Aero chats", "Messages and source links; attached images stay on this device", account.preferences.chats, busy) { changeSync("chats", it) }
                         DividerLine()
                         SyncToggle("Reminders", "Reminder text and schedule", account.preferences.reminders, busy) { changeSync("reminders", it) }
                     }
@@ -303,7 +302,7 @@ fun AccountScreen(state: BrowserState) {
     if (showSignOut) AlertDialog(
         onDismissRequest = { showSignOut = false },
         title = { Text("Sign out of Breeze?") },
-        text = { Text("Synced bookmarks, tabs, history, chats, and reminders will be removed from this device. The cloud copy stays in your account. Your local password vault is kept.") },
+        text = { Text("Synced bookmarks, tabs, history, reminders, and any legacy chats will be removed from this device. The cloud copy stays in your account. Your local password vault is kept.") },
         confirmButton = { TextButton(onClick = {
             showSignOut = false; busy = true
             scope.launch {
@@ -318,7 +317,7 @@ fun AccountScreen(state: BrowserState) {
     if (showDelete) AlertDialog(
         onDismissRequest = { showDelete = false },
         title = { Text("Delete your Breeze account?") },
-        text = { Text("This permanently deletes the account and its synced bookmarks, tabs, history, chats, and reminders. It cannot be undone. Your local password vault is kept on this device.") },
+        text = { Text("This permanently deletes the account and its synced bookmarks, tabs, history, reminders, and any legacy chats. It cannot be undone. Your local password vault is kept on this device.") },
         confirmButton = { TextButton(onClick = {
             showDelete = false; busy = true
             scope.launch {
